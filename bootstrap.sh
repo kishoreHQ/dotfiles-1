@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Takes a fresh Mac from nothing to a built nix-darwin config.
+# Takes a fresh Mac or Linux (Ubuntu/Debian) box from nothing to a working dotfiles setup.
+# Mac: Determinate Nix + Homebrew + nix-darwin. Linux: Determinate Nix + apt + home-manager standalone.
 # Run this once. After it finishes, use ./rebuild.sh for every later change.
 set -euo pipefail
 
@@ -12,6 +13,14 @@ case "$PLATFORM" in
   Linux)  PLATFORM_LABEL="Linux (Ubuntu/Debian assumed)" ;;
   *) echo "Unsupported platform: $PLATFORM"; exit 1 ;;
 esac
+
+sed_inplace() {
+  if [ "$PLATFORM" = Darwin ]; then
+    sed -i '' -E "$@"
+  else
+    sed -i -E "$@"
+  fi
+}
 
 # ── Guard: fail early if placeholder values haven't been replaced ─────────
 if grep -q '"yourname"' "$DIR/flake.nix" 2>/dev/null; then
@@ -42,19 +51,29 @@ case "$PLATFORM" in
     fi
     ;;
   Linux)
-    # apt packages: basics for the bootstrap itself, plus fonts that GUI apps
-    # expect system-wide, plus docker from Ubuntu's repo. apt-get (not apt) for
-    # stable scripting output. sudo apt-get update first so the install doesn't
-    # hit a stale cache.
     sudo apt-get update
     sudo apt-get install -y \
       git build-essential ca-certificates curl wget xz-utils unzip zip \
       fonts-noto-color-emoji fonts-noto-cjk fonts-hack-ttf fonts-jetbrains-mono \
-      iproute2 dnsutils docker.io docker-compose-v2
-    # docker group membership so `docker` works without sudo. The new group
-    # only takes effect on next login, or `newgrp docker` in the current shell.
+      iproute2 dnsutils
+    if command -v docker >/dev/null 2>&1; then
+      echo "    docker already installed ($(docker --version 2>&1 | head -1)), skipping docker packages"
+    else
+      if dpkg -l 2>/dev/null | grep -q '^ii.*containerd\.io'; then
+        echo "    containerd.io detected (Docker CE repo present), installing docker-ce..."
+        sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin 2>/dev/null || \
+          sudo apt-get install -y docker.io docker-compose-v2 2>/dev/null || \
+          echo "    WARNING: docker install failed, continuing (install docker manually and re-run)"
+      else
+        sudo apt-get install -y docker.io docker-compose-v2 2>/dev/null || {
+          echo "    docker.io install failed (likely containerd.io conflict), trying docker-ce..."
+          sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin 2>/dev/null || \
+            echo "    WARNING: docker install failed, continuing (install docker manually and re-run)"
+        }
+      fi
+    fi
     if ! groups "$(whoami)" | grep -q "\bdocker\b"; then
-      sudo usermod -aG docker "$(whoami)"
+      sudo usermod -aG docker "$(whoami)" 2>/dev/null || true
       echo "    Added $(whoami) to the docker group. Log out and back in (or run 'newgrp docker') before using docker without sudo."
     fi
     ;;
@@ -77,7 +96,7 @@ elif [ "$FLAKE_USER" != "$REAL_USER" ]; then
   echo "    'homeDir' variables. If 'user' should be \"$REAL_USER\", answer y."
   read -r -p "    Rewrite flake.nix's \"user = \" line to \"$REAL_USER\"? [y/N] " REPLY
   if [ "$REPLY" = "y" ] || [ "$REPLY" = "Y" ]; then
-    sed -i '' -E "s/^([[:space:]]*user = \")[^\"]+(\";.*)/\1${REAL_USER}\2/" "$DIR/flake.nix"
+    sed_inplace "s/^([[:space:]]*user = \")[^\"]+(\";.*)/\1${REAL_USER}\2/" "$DIR/flake.nix"
     echo "    Updated. Review the change with: git diff flake.nix"
   else
     echo "    Kept as \"$FLAKE_USER\". Make sure this matches your actual macOS account name."
@@ -101,7 +120,7 @@ if [ "$PLATFORM" = Linux ]; then
     echo "    flake.nix homeDirLinux is \"$CURRENT_LINUX_HOME\", but \$HOME is \"$REAL_HOME\"."
     read -r -p "    Rewrite flake.nix's \"homeDirLinux = \" line to \"$REAL_HOME\"? [y/N] " REPLY
     if [ "$REPLY" = "y" ] || [ "$REPLY" = "Y" ]; then
-      sed -i '' -E "s/^([[:space:]]*homeDirLinux = \")[^\"]+(\";.*)/\1${REAL_HOME}\2/" "$DIR/flake.nix"
+      sed_inplace "s/^([[:space:]]*homeDirLinux = \")[^\"]+(\";.*)/\1${REAL_HOME}\2/" "$DIR/flake.nix"
       echo "    Updated. Review with: git diff flake.nix"
     else
       echo "    Kept as \"$CURRENT_LINUX_HOME\". Make sure this matches the actual Linux home directory."
@@ -221,14 +240,23 @@ echo "    Node.js $(node --version) installed via nvm (current -> $HOME/.nvm/cur
 echo "==> Step 7: ~/.local/bin — no-mistakes and treehouse"
 mkdir -p "$HOME/.local/bin"
 
+detect_go_platform() {
+  local go_os go_arch
+  case "$PLATFORM" in Darwin) go_os="darwin" ;; *) go_os="linux" ;; esac
+  case "$(uname -m)" in arm64|aarch64) go_arch="arm64" ;; *) go_arch="amd64" ;; esac
+  echo "${go_os}-${go_arch}"
+}
+GO_PLATFORM="$(detect_go_platform)"
+require_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "ERROR: $1 not on PATH after install - check $2" >&2; return 1; }; }
+
 # no-mistakes: AI-gated PR quality pipeline
 if [ -x "$HOME/.local/bin/no-mistakes" ]; then
   echo "    no-mistakes already installed, skipping"
 else
-  echo "    installing no-mistakes..."
+  echo "    installing no-mistakes ($GO_PLATFORM)..."
   NM_TMP="$(mktemp -d)"
   NM_VERSION="$(curl -fsSL https://api.github.com/repos/kunchenguid/no-mistakes/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')"
-  curl -fsSL "https://github.com/kunchenguid/no-mistakes/releases/download/v${NM_VERSION}/no-mistakes-v${NM_VERSION}-darwin-arm64.tar.gz" \
+  curl -fsSL "https://github.com/kunchenguid/no-mistakes/releases/download/v${NM_VERSION}/no-mistakes-v${NM_VERSION}-${GO_PLATFORM}.tar.gz" \
     -o "$NM_TMP/nm.tar.gz"
   tar -xzf "$NM_TMP/nm.tar.gz" -C "$NM_TMP/"
   cp "$NM_TMP/no-mistakes" "$HOME/.local/bin/no-mistakes"
@@ -241,10 +269,10 @@ fi
 if [ -x "$HOME/.local/bin/treehouse" ]; then
   echo "    treehouse already installed, skipping"
 else
-  echo "    installing treehouse..."
+  echo "    installing treehouse ($GO_PLATFORM)..."
   TH_TMP="$(mktemp -d)"
   TH_VERSION="$(curl -fsSL https://api.github.com/repos/kunchenguid/treehouse/releases/latest | grep '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')"
-  curl -fsSL "https://github.com/kunchenguid/treehouse/releases/download/v${TH_VERSION}/treehouse-v${TH_VERSION}-darwin-arm64.tar.gz" \
+  curl -fsSL "https://github.com/kunchenguid/treehouse/releases/download/v${TH_VERSION}/treehouse-v${TH_VERSION}-${GO_PLATFORM}.tar.gz" \
     -o "$TH_TMP/th.tar.gz"
   tar -xzf "$TH_TMP/th.tar.gz" -C "$TH_TMP/"
   cp "$TH_TMP/treehouse" "$HOME/.local/bin/treehouse"

@@ -26,6 +26,20 @@ set -uo pipefail
 
 HOME_DIR="${HOME:?}"
 
+detect_go_platform() {
+  local go_os go_arch
+  case "$(uname -s)" in
+    Darwin) go_os="darwin" ;;
+    *)      go_os="linux" ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) go_arch="arm64" ;;
+    *)             go_arch="amd64" ;;
+  esac
+  echo "${go_os}-${go_arch}"
+}
+GO_PLATFORM="$(detect_go_platform)"
+
 update_github_release_binary() {
   local name="$1" repo="$2" bin_path="$3"
   if [ ! -x "$bin_path" ]; then
@@ -48,7 +62,7 @@ update_github_release_binary() {
   echo "    updating $name ($current -> $latest)..."
   local tmp url
   tmp="$(mktemp -d)"
-  url="https://github.com/${repo}/releases/download/v${latest}/${name}-v${latest}-darwin-arm64.tar.gz"
+  url="https://github.com/${repo}/releases/download/v${latest}/${name}-v${latest}-${GO_PLATFORM}.tar.gz"
   if curl -fsSL --max-time 60 "$url" -o "$tmp/$name.tar.gz" 2>/dev/null; then
     tar -xzf "$tmp/$name.tar.gz" -C "$tmp/" 2>/dev/null
     if [ -f "$tmp/$name" ]; then

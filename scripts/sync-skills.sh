@@ -120,6 +120,8 @@ sync_repos() {
 CC_BUNDLED_SKILLS=""
 for candidate in \
   "/opt/homebrew/lib/node_modules/command-code/skills" \
+  "$HOME_DIR/.local/lib/node_modules/command-code/skills" \
+  "$HOME_DIR/.nix-profile/lib/node_modules/command-code/skills" \
   "$HOME_DIR/.nvm/versions/node/"*/lib/node_modules/command-code/skills
 do
   if [ -d "$candidate" ]; then

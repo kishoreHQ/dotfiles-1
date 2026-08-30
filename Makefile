@@ -20,8 +20,14 @@ all: check
 validate:
 	@echo "==> nix flake check --no-build"
 	nix flake check --no-build
-	@echo "==> darwin-rebuild build --dry-run (via flake)"
-	@nix build .#darwinConfigurations.mac.system --dry-run 2>&1 | tail -5 || true
+	@if [ "$$(uname -s)" = Darwin ]; then \
+	  echo "==> darwin-rebuild build --dry-run (via flake)"; \
+	  nix build .#darwinConfigurations.mac.system --dry-run 2>&1 | tail -5 || true; \
+	else \
+	  USERNAME="$$(whoami)"; \
+	  echo "==> home-manager build --dry-run (via flake, as $$USERNAME)"; \
+	  nix build ".#homeConfigurations.$$USERNAME.activationPackage" --dry-run 2>&1 | tail -5 || true; \
+	fi
 
 ## Secrets guard against tracked files. Fails if a secret is present.
 check-secrets:

@@ -58,7 +58,11 @@
       # bootstrap.sh writes the right `user` + `homeDirLinux` into flake.nix
       # on first run so this works for any logged-in Linux account name.
       homeConfigurations."${user}" = home-manager.lib.homeManagerConfiguration {
-        pkgs = nixpkgs.legacyPackages.x86_64-linux;  # override per-arch in bootstrap if needed
+        pkgs =
+          let
+            sys = if builtins ? currentSystem then builtins.currentSystem else "x86_64-linux";
+          in
+          nixpkgs.legacyPackages.${sys} or nixpkgs.legacyPackages.x86_64-linux;
         extraSpecialArgs = {
           inherit user;
           homeDir = homeDirLinux;

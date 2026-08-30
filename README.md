@@ -1,7 +1,7 @@
 # dotfiles
 
-Kishore's personal Mac setup, managed with **nix-darwin** and **home-manager**.
-One repo, one command, and a fresh Mac ends up configured identically every time.
+Kishore's personal Mac + Linux (Ubuntu/Debian) setup, managed with **nix-darwin** (macOS) and **home-manager standalone** (Linux).
+One repo, one command (`./bootstrap.sh` / `rebuild`), and a fresh machine ends up configured identically every time — auto-detects `Darwin` vs `Linux` via `uname -s`.
 ---
 
 ## What you get
@@ -296,8 +296,11 @@ Reddit / HN / Polymarket / GitHub for last30days work with zero config. First re
 ## First-time setup
 
 ### Prerequisites
-- Apple Silicon Mac (Intel: set `hostPlatform = "x86_64-darwin"` in `configuration.nix`)
-- Internet access
+- **macOS**: Apple Silicon Mac (Intel: set `hostPlatform = "x86_64-darwin"` in `configuration.nix`)
+- **Linux**: Ubuntu 22.04+ / Debian 12+, `x86_64` or `aarch64` (auto-detected; `flake.nix` defaults to `x86_64-linux`)
+- Internet + `sudo` (Linux apt path only)
+
+`bootstrap.sh` and `rebuild.sh` both auto-detect `Darwin` vs `Linux` via `uname -s` — same repo, same commands on both.
 
 ### Step 1 - Clone
 ```bash
@@ -329,20 +332,24 @@ chmod +x bootstrap.sh rebuild.sh
 ./bootstrap.sh
 ```
 
-What bootstrap does (10 steps):
+What bootstrap does (auto-detected per platform):
 
-| Step | Action |
-|------|--------|
-| 1 | Install Determinate Nix (if missing) |
-| 2 | Install Homebrew (if missing) |
-| 3 | Symlink repo to `~/.dotfiles` |
-| 4 | Check `user` in `flake.nix` matches your macOS username |
-| 5 | `darwin-rebuild switch` - applies all Nix config (5-20 min first time) |
-| 6 | Install nvm + Node.js LTS |
-| 7 | Install `no-mistakes` + `treehouse` to `~/.local/bin` |
-| 8 | Install agent CLI tools as npm globals: `gh-axi`, `gnhf`, `lavish-axi`, `tasks-axi`, `chrome-devtools-axi`, `sqlite-axi`, `gws-axi`, `gitsheets-axi`, `pg-axi`, `cyber-mux`, `docker-axi` + `kubernetes-axi` (GitHub) |
-| 9 | Set up agent session hooks: `gh-axi` (GitHub context) + `lavish-axi` (HTML artifact review) |
-| 10 | Clone `firstmate` to `~/git/personal/firstmate` |
+| Step | macOS | Linux (Ubuntu/Debian) |
+|------|-------|-----------------------|
+| 1 | Install Determinate Nix (if missing) | Same |
+| 2 | Install Homebrew (if missing) | `apt update` + `apt install` system pkgs + Docker (handles `containerd`/`containerd.io` conflict; adds user to `docker` group) |
+| 3 | Symlink repo to `~/.dotfiles` | Same |
+| 4 | Check `user`/`homeDir` in `flake.nix` | Check `user`/`homeDirLinux` in `flake.nix` (rewrites portable `sed` for both) |
+| 5 | `darwin-rebuild switch --flake .#mac` | `home-manager switch --flake .#<user>` |
+| 6 | Install nvm + Node.js LTS | Same |
+| 7 | Install `no-mistakes` + `treehouse` to `~/.local/bin` | Same (auto picks `darwin/linux × arm64/amd64` asset) |
+| 8 | Install agent CLI tools as npm globals | Same |
+| 9 | Set up agent session hooks | Same |
+| 10 | Clone `firstmate` to `~/git/personal/firstmate` | Same |
+| 11-15 | npm globals, skills, code-review-graph, etc. | Same |
+
+Linux Docker note: if `containerd.io` (Docker CE repo) is present, bootstrap installs `docker-ce`/`docker-compose-plugin`; otherwise it tries `docker.io`/`docker-compose-v2` and falls back to `docker-ce`. If `docker` is already on `PATH`, the apt step is skipped. `docker` group addition is best-effort (`newgrp docker` or re-login to apply).
+Portable `sed` note: bootstrap uses a `sed_inplace` helper (`-i ''` on macOS, `-i` on Linux) so the `flake.nix` rewrites work on both.
 
 ### Step 5 - Open a new terminal
 ```bash
@@ -375,127 +382,85 @@ ls ~/git/personal/firstmate/AGENTS.md
 
 ## Linux (Ubuntu/Debian) setup
 
-The same dotfiles work on Linux with one architecture difference: there is no
-`nix-darwin` for non-NixOS distros, so step 5 of bootstrap activates
-`home-manager` standalone instead of `darwin-rebuild`. Everything else (steps 6-15,
-all `home.nix` packages, all agent tools) is shared with macOS. `bootstrap.sh` and
-`rebuild.sh` auto-detect the platform with `uname -s` and branch accordingly.
+Same repo, same commands — `bootstrap.sh`/`rebuild.sh`/`Makefile` all auto-detect `Darwin` vs `Linux` (and `x86_64` vs `aarch64`). No flag needed.
 
 ### Prerequisites
-- Ubuntu 22.04+ or Debian 12+ (apt-based; tested on Ubuntu 24.04 LTS)
-- sudo access (used to apt-install system packages and run home-manager)
-- Internet access
-- x86_64 or aarch64 CPU. Default `flake.nix` uses `x86_64-linux`; edit the
-  `homeConfigurations."${user}"` output to `aarch64-linux` on ARM (Apple silicon
-  under Asahi Linux, Raspberry Pi, etc.) if needed
+- Ubuntu 22.04+ / Debian 12+ (apt-based; tested on 24.04 LTS), `x86_64` or `aarch64` (auto-detected; `flake.nix` uses `${builtins.currentSystem}` with `x86_64-linux` fallback)
+- `sudo` + Internet
 
-### What works on Linux (unchanged from macOS)
-- All `home.packages` in `home.nix`: ripgrep, fd, fzf, zoxide, direnv, jq,
-  yq-go, lazygit, git-lfs, delta, bat, eza, tree, htop, fastfetch, zip,
-  unzip, kubectl, k9s, neovim, bun, nerd-fonts + noto-fonts
-- All cross-platform brew formulae (now Nix packages): herdr, terraform,
-  vault, boundary, azure-cli, kubelogin, flux, helm, supabase, yoyo,
-  target, coder, kimchi, gh, yazi, python@3.11-3.14 - sourced from
-  `pkgs.<name>` in nixpkgs; tap-only formulae (coder, kimchi) install
-  via direct GitHub release download in bootstrap
-- All agent tools (no-mistakes, treehouse, gh-axi, gnhf, firstmate,
-  headroom, code-review-graph, herdr-file-viewer, all AXI npm globals)
-- All `home.file.*` symlinks under `home/.config/*` and agent rules
-- zsh + autosuggestions + syntax highlighting, starship prompt,
-  git + delta config, lazygit
+### What works on Linux (same as macOS)
+- All `home.packages`: ripgrep, fd, fzf, zoxide, jq, yq-go, lazygit, git-lfs, delta, bat, eza, tree, htop, fastfetch, zip/unzip, kubectl, k9s, neovim, bun, fonts
+- All cross-platform formulae as Nix packages: herdr, terraform, vault, boundary, azure-cli, kubelogin, flux, helm, supabase, yoyo, target, coder, kimchi, gh, yazi, python@3.11-3.14
+- All agent tools: no-mistakes, treehouse, gh-axi, gnhf, firstmate, headroom, code-review-graph, herdr-file-viewer, all AXI npm globals (Go binaries auto pick `linux/darwin × arm64/amd64`)
+- All `home.file.*` symlinks, zsh/starship, git/delta/lazygit, skills + `sync-skills.sh` (now handles `~/.local`/`~/.nix-profile` npm roots on Linux)
 
 ### What is skipped on Linux
-- **All Mac casks** (wezterm, ghostty, warp, cursor, vscode, sublime,
-  antigravity, claude-code, copilot-cli, lens, postman, discord,
-  tailscale, localsend, dory). These are macOS apps. Install Linux
-  equivalents manually if needed.
-- **`container` brew formula** - Apple-only CLI (Linux has Docker
-  instead, installed via apt below).
-- **`docker` / `docker-compose` brew formulae** - replaced by
-  `apt install docker.io docker-compose-v2` in step 2 of bootstrap.
-- **`nix-homebrew` module + all brew taps/brews** - no brew on Linux.
+- Mac casks (wezterm, ghostty, warp, cursor, vscode, sublime, antigravity, claude-code, copilot-cli, lens, postman, discord, tailscale, localsend, dory) + `container` CLI + `nix-homebrew` taps/brews. `docker`/`docker-compose` come from apt (see bootstrap step 2).
 
 ### First-time setup
 
 ```bash
 git clone https://github.com/unplugged-kk/dotfiles.git ~/dotfiles
 cd ~/dotfiles
-
-# Optional: back up files that will become symlinks (under home-manager)
 cp ~/.claude/CLAUDE.md ~/.claude/CLAUDE.md.manual-backup 2>/dev/null || true
 cp ~/.claude/settings.json ~/.claude/settings.json.manual-backup 2>/dev/null || true
 cp ~/.config/opencode/opencode.jsonc ~/.config/opencode/opencode.jsonc.manual-backup 2>/dev/null || true
-
 chmod +x bootstrap.sh rebuild.sh
 ./bootstrap.sh
 ```
 
-What `bootstrap.sh` does on Linux (auto-detected, no flag needed):
-
-| Step | Action |
-|------|--------|
-| 1 | Install Determinate Nix (if missing) |
-| 2 | `apt install` system packages + docker: git, build-essential, ca-certificates, curl, wget, xz-utils, unzip, zip, fonts (noto-color-emoji, noto-cjk, hack, jetbrains-mono), iproute2, dnsutils, docker.io, docker-compose-v2. Adds user to `docker` group. |
-| 3 | Symlink repo to `~/.dotfiles` |
-| 4 | Detect `$(whoami)` and `$HOME`, offer to rewrite `flake.nix`'s `user` and `homeDirLinux` to match |
-| 5 | `home-manager switch --flake ~/.dotfiles#<username>` (standalone, no nix-darwin) |
-| 6-15 | Same as macOS: nvm + Node.js LTS, no-mistakes + treehouse, herdr-file-viewer, agent CLI tools (npm globals), firstmate, agent skills, code-review-graph |
-
-### After bootstrap
-- Log out and back in (so the `docker` group membership takes effect), or run `newgrp docker` in the current shell.
-- Open a new terminal; `which docker` should resolve without sudo.
-- Run `rebuild` to verify the `rebuild` alias works - on Linux it expands to
-  `home-manager switch --flake ~/.dotfiles#<user>`.
+`bootstrap.sh` on Linux at a glance: step 2 does `apt install` system pkgs + Docker (auto-handles `containerd`/`containerd.io` conflict; adds user to `docker` group — `newgrp docker` or re-login to apply); step 4 rewrites `flake.nix` `user`/`homeDirLinux` via portable `sed_inplace`; step 5 is `home-manager switch`; steps 6-15 same as macOS.
 
 ### Daily workflow on Linux
 
 ```bash
 rebuild              # home-manager switch --flake ~/.dotfiles#<user>
 rebuild --upgrade    # nix flake update + home-manager build/switch + apt upgrade
-rebuild --dry-run    # preview the --upgrade plan without changes
+rebuild --dry-run    # preview without changes
 ```
-
-### Differences vs macOS
-- `rebuild` does not call `darwin-rebuild` - it calls `home-manager switch` directly.
-- `--upgrade` does `apt-get update && apt-get upgrade -y` instead of `brew upgrade --greedy`.
-- No `nix-homebrew` integration - brew taps/casks/formulae do not apply. Cross-platform formulae become Nix packages; Mac casks are skipped entirely.
-- No macOS defaults applied (Dock auto-hide, dark mode, key repeat, etc.) - those are `system.defaults.*` from nix-darwin which has no Linux equivalent.
+`rebuild`/`rebuild.sh` are platform-aware: `darwin-rebuild` on Mac, `home-manager` on Linux; `--upgrade` does `brew upgrade --greedy` vs `apt-get upgrade -y` accordingly. `make validate` also branches (darwin vs homeConfigurations).
 
 ### Troubleshooting
 
-- **`/home/<user>` not found in flake.nix?** `bootstrap.sh` writes `homeDirLinux` to match your `$HOME`. Re-run `./bootstrap.sh` and answer `y` when prompted.
-- **`docker: permission denied`** even after install? You need to log out and back in (or `newgrp docker`) for the docker group membership to take effect in your shell.
-- **No fonts in terminal?** The bootstrap installs `fonts-hack-ttf`, `fonts-jetbrains-mono`, and `fonts-noto-color-emoji` system-wide. Set your terminal's font to "Hack" or "JetBrainsMono Nerd Font" for icon support.
-- **`nix: command not found`** after install? Open a new shell or `. /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh`. The Determinate installer usually sets this up automatically; check `~/.bashrc` / `~/.zshrc` for the source line.
+- **`/home/<user>` mismatch?** Re-run `./bootstrap.sh` and answer `y` to rewrite `homeDirLinux`.
+- **`docker: permission denied`?** `newgrp docker` or log out/in.
+- **`containerd.io : Conflicts: containerd`?** Already handled — bootstrap now detects `containerd.io` and installs `docker-ce` instead of `docker.io`; skips entirely if `docker` is on `PATH`.
+- **No fonts?** Set terminal font to Hack / JetBrainsMono Nerd Font (installed via apt).
+- **`nix: command not found`?** `. /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh` or new shell.
 
 ## Daily workflow
 
 ### Applying config changes
 ```bash
 rebuild                          # fast: apply current dotfiles, no version bumps
-rebuild --upgrade                # full upgrade: nix flake update + brew upgrade,
+rebuild --upgrade                # full upgrade: nix flake update + system pkgs,
                                  #   then activate. Only packages with newer
                                  #   versions get rebuilt.
 rebuild --dry-run                # preview the --upgrade plan without changes
 ```
+`rebuild`/`rebuild.sh` auto-detect the platform — `darwin-rebuild` on macOS, `home-manager` on Linux; `make validate` mirrors this (`darwinConfigurations.mac` vs `homeConfigurations.<user>`).
 
 Files under `home/` are **symlinked live** - edit them and the change is immediately active without a rebuild.
 
-### Upgrade flow (what `--upgrade` does, in order)
+### Upgrade flow (what `--upgrade` does, in order — platform-aware)
 
 1. `nix flake update` - bumps `flake.lock` to latest nixpkgs / nix-darwin / home-manager
 2. Shows the lockfile diff so you see what changed
-3. `darwin-rebuild build` - compiles only changed packages (no activation yet)
-4. `darwin-rebuild switch` - activates the new generation
-5. `brew upgrade --greedy` - bumps brew packages (and casks with `auto_updates true`) to latest
+3. `darwin-rebuild build` (macOS) / `home-manager build` (Linux) - compiles only changed packages (no activation yet)
+4. `darwin-rebuild switch` / `home-manager switch` - activates the new generation
+5. `brew upgrade --greedy` (macOS) / `apt-get update && apt-get upgrade -y` (Linux) - bumps system packages
 6. `nix profile upgrade '.*'` - bumps any user-profile packages (currently none - everything's declarative)
+7. `scripts/update-tools.sh` - bumps agent tools (npm globals, Go binaries now `linux/darwin × arm64/amd64`, herdr plugins)
+8. `scripts/sync-skills.sh` - refreshes upstream skill repos + rewires agents (handles Linux npm roots `~/.local`/`~/.nix-profile`)
 
-If anything blows up mid-flow, roll back with `darwin-rebuild --rollback` and compare generations with `darwin-rebuild --list-generations`.
+If anything blows up mid-flow: macOS `darwin-rebuild --rollback` / `darwin-rebuild --list-generations`; Linux `home-manager generations` and re-activate a prior generation's `activate` script.
 
 ### Validate before applying
 ```bash
 nix flake check --no-build
-nix build .#darwinConfigurations.mac.system --dry-run
+# platform-aware dry-run (also what `make validate` does):
+nix build .#darwinConfigurations.mac.system --dry-run              # macOS
+nix build .#homeConfigurations.$(whoami).activationPackage --dry-run  # Linux
 ```
 
 ---

@@ -44,9 +44,9 @@ Default: rebuild the system with the current flake.lock (fast, no upgrades).
   Full upgrade pass - only packages whose versions changed get rebuilt.
     1. nix flake update         - refresh flake.lock to latest inputs
                                    (nixpkgs / nix-darwin / home-manager)
-    2. darwin-rebuild build     - build only what changed (no activation)
-    3. darwin-rebuild switch    - activate the new generation
-    4. brew upgrade             - bump brew packages that have newer versions
+    2. $( [[ "$PLATFORM" = Linux ]] && echo "home-manager build" || echo "darwin-rebuild build" )     - build only what changed (no activation)
+    3. $( [[ "$PLATFORM" = Linux ]] && echo "home-manager switch" || echo "darwin-rebuild switch" )    - activate the new generation
+    4. $( [[ "$PLATFORM" = Linux ]] && echo "apt upgrade" || echo "brew upgrade" )             - bump system packages that have newer versions
     5. nix profile upgrade '.*'  - bump user-profile packages (none currently)
     6. scripts/update-tools.sh  - bump agent tools (npm globals, binaries, plugins)
     7. scripts/sync-skills.sh  - refresh upstream skill repos + rewire agents
@@ -80,11 +80,12 @@ done
 
 if [ "$UPGRADE" = false ]; then
   activate
+  exit 0
 fi
 
 # ── Upgrade flow ────────────────────────────────────────────────────────────
 LOCK="$DIR/flake.lock"
-LOCK_BAK="$(mktemp -t flake.lock.XXXXXX)"
+LOCK_BAK="$(mktemp "${TMPDIR:-/tmp}/flake.lock.XXXXXX")"
 cp "$LOCK" "$LOCK_BAK"
 trap 'cp "$LOCK_BAK" "$LOCK"; rm -f "$LOCK_BAK"' EXIT
 
@@ -160,6 +161,12 @@ echo ""
 rm -f "$LOCK_BAK"
 trap - EXIT
 
-echo "==> Done. New system generation active."
-echo "    Compare generations:  darwin-rebuild --list-generations"
-echo "    Roll back if needed:  darwin-rebuild --rollback"
+if [ "$PLATFORM" = Darwin ]; then
+  echo "==> Done. New system generation active."
+  echo "    Compare generations:  darwin-rebuild --list-generations"
+  echo "    Roll back if needed:  darwin-rebuild --rollback"
+else
+  echo "==> Done. New home-manager generation active."
+  echo "    Compare generations:  home-manager generations"
+  echo "    Roll back:            home-manager generations | head, then activate chosen generation's activate script"
+fi

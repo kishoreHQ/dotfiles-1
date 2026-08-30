@@ -76,8 +76,7 @@ in
   home.sessionVariables = {
     EDITOR    = "nvim";
     _ZO_ECHO  = "1";    # zoxide: print matched dir before jumping
-    # firstmate home - where the crew orchestrator lives
-    FIRSTMATE_HOME = "/Users/kishore/git/personal/firstmate";
+    FIRSTMATE_HOME = "${homeDir}/git/personal/firstmate";
   };
 
   # ── PATH additions ────────────────────────────────────────────────────────
@@ -240,7 +239,7 @@ in
       push.followTags      = true;
       rebase.updateRefs    = true;   # auto-update stacked branches on rebase
       init.defaultBranch   = "main";
-      credential.helper    = "osxkeychain";
+      credential.helper    = if isLinux then "store" else "osxkeychain";
       http.postBuffer      = 524288000;  # 500 MB for large enterprise repos
 
       # URL shorthands: `gh:owner/repo` clones via SSH, `gst:...` for gists.
