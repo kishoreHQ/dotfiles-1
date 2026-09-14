@@ -1,0 +1,71 @@
+# Test workflow for hermes-vps self-hosted runner
+# ONLY runs on trusted branches — fork PRs are blocked
+name: VPS CI Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vps-ci-test.yml'
+
+concurrency:
+  group: vps-ci-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-self-hosted:
+    # MANDATORY: block fork PRs from running on self-hosted runner
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, arm64, vps-ci, hermes-vps]
+    timeout-minutes: 10
+
+    steps:
+      - name: Verify non-root user
+        run: |
+          echo "=== User ==="
+          id
+          if [ "$(id -u)" -eq 0 ]; then echo "ERROR: running as root"; exit 1; fi
+
+      - name: Print system info
+        run: |
+          echo "=== Architecture ==="
+          uname -m
+          echo "=== CPU ==="
+          nproc
+          echo "=== Memory ==="
+          free -h
+          echo "=== Disk ==="
+          df -h / /data
+          echo "=== Workspace location ==="
+          echo "GITHUB_WORKSPACE=$GITHUB_WORKSPACE"
+          echo "RUNNER_WORK_DIRECTORY=/data/github-actions/work"
+
+      - name: Verify Docker works
+        run: |
+          docker version --format '{{.Server.Version}}'
+          docker info 2>/dev/null | grep -E "Architecture|Docker Root Dir"
+
+      - name: Create temporary CI container
+        run: |
+          CONTAINER_ID=$(docker run -d \
+            --label ci.hermes-vps=true \
+            --label ci.run-id=${{ github.run_id }} \
+            --memory=256m \
+            --cpus=0.5 \
+            --rm \
+            alpine:3.20 \
+            sleep 30)
+          docker exec "$CONTAINER_ID" uname -m
+          docker stop "$CONTAINER_ID"
+
+      - name: Verify cleanup and production containers
+        run: |
+          REMAINING=$(docker ps -aq --filter "label=ci.hermes-vps=true" | wc -l)
+          echo "CI containers remaining: $REMAINING"
+          docker ps --format "{{.Names}}" | grep -q openship-n8n-n8n || { echo "ERROR: n8n missing"; exit 1; }
+          docker ps --format "{{.Names}}" | grep -q openship-edge || { echo "ERROR: openship-edge missing"; exit 1; }
+          echo "Production containers intact"
+
+      - name: Summary
+        run: echo "VPS CI test passed on hermes-vps (ARM64)"
